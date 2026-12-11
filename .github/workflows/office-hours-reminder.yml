@@ -18,6 +18,8 @@ permissions: {}
 
 jobs:
   remind:
+    # Upstream publication/reminders must not run from the KEEPALIVE fork.
+    if: github.repository == 'akmatori/akmatori'
     runs-on: ubuntu-latest
     steps:
       - name: Post reminder

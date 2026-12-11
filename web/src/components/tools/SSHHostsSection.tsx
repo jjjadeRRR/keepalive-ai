@@ -68,6 +68,8 @@ export default function SSHHostsSection({
                 type="button"
                 onClick={() => onToggleHostExpand(index)}
                 className="btn btn-ghost btn-sm p-1"
+                aria-label={`${expandedHosts.includes(index) ? 'Hide' : 'Show'} advanced options for host ${index + 1}`}
+                aria-expanded={expandedHosts.includes(index)}
               >
                 {expandedHosts.includes(index) ? (
                   <ChevronUp className="w-4 h-4" />
@@ -111,6 +113,27 @@ export default function SSHHostsSection({
                 onChange={(e) => onUpdateHost(index, 'address', e.target.value)}
               />
             </div>
+          </div>
+
+          <div className="mb-4">
+            <label className="block text-xs text-fg-subtle mb-1" htmlFor={`ssh-host-key-${index}`}>
+              Host public key
+            </label>
+            <textarea
+              id={`ssh-host-key-${index}`}
+              aria-label={`Host public key ${index + 1}`}
+              aria-describedby={`ssh-host-key-help-${index}`}
+              className="input-field font-mono text-xs"
+              rows={2}
+              placeholder="ssh-ed25519 AAAA..."
+              autoComplete="off"
+              spellCheck={false}
+              value={host.host_key || ''}
+              onChange={(e) => onUpdateHost(index, 'host_key', e.target.value || undefined)}
+            />
+            <p id={`ssh-host-key-help-${index}`} className="text-xs text-fg-subtle mt-1">
+              OpenSSH public host key. Required for strict host verification.
+            </p>
           </div>
 
           {/* Advanced Fields (collapsible) */}
@@ -207,6 +230,26 @@ export default function SSHHostsSection({
                       onChange={(e) => onUpdateHost(index, 'jumphost_port', e.target.value ? parseInt(e.target.value) : undefined)}
                     />
                   </div>
+                </div>
+                <div className="mt-3">
+                  <label className="block text-xs text-fg-subtle mb-1" htmlFor={`ssh-bastion-key-${index}`}>
+                    Bastion public key
+                  </label>
+                  <textarea
+                    id={`ssh-bastion-key-${index}`}
+                    aria-label={`Bastion public key ${index + 1}`}
+                    aria-describedby={`ssh-bastion-key-help-${index}`}
+                    className="input-field font-mono text-xs"
+                    rows={2}
+                    placeholder="ssh-ed25519 AAAA..."
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={host.jumphost_host_key || ''}
+                    onChange={(e) => onUpdateHost(index, 'jumphost_host_key', e.target.value || undefined)}
+                  />
+                  <p id={`ssh-bastion-key-help-${index}`} className="text-xs text-fg-subtle mt-1">
+                    Required for strict verification when a bastion is used.
+                  </p>
                 </div>
               </div>
 

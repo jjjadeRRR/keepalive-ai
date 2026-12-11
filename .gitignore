@@ -57,3 +57,7 @@ progress*.txt
 
 # ralphex progress logs
 .ralphex/worktrees/
+
+# KEEPALIVE local build artifacts and operator state
+/bin/
+/lab/.state/

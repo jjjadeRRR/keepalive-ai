@@ -1,3 +1,72 @@
+<!-- keepalive-checkpoint -->
+# KEEPALIVE AI
+
+Рабочий checkpoint автономного восстановления на базе [Akmatori](https://github.com/akmatori/akmatori).
+**Полный P0 ещё не завершён.** Текущий этап включает реальное восстановление Kubernetes-сервиса официальным Codex, дашборд, мониторинг и контролируемое исполнение. Проверенные результаты и оставшиеся задачи: [отчёт](docs/keepalive-status.md).
+
+## Запуск
+
+Нужны Docker с Compose ≥ 2.24.4. Для локального Worker также нужны Go ≥ 1.25 и официально авторизованный Codex CLI.
+
+```sh
+cp -n .env.keepalive.example .env
+chmod 600 .env
+docker compose -f docker-compose.yml -f docker-compose.keepalive.yml up -d --build
+```
+
+Откройте [http://localhost:8088/keepalive](http://localhost:8088/keepalive). На новой установке задайте пароль администратора. Если в локальном `.env` уже задан `ADMIN_PASSWORD`, используйте его; файл не входит в Git.
+
+1. В Connectors настройте Kubernetes API URL, bearer token и CA либо SSH key/host/bastion. Для SSH выберите `strict` и укажите публичные host keys.
+2. В Autonomous mode выберите коннекторы, задайте namespace команды и HTTP functional checks с ожидаемым ответом.
+3. Сохраните настройки и выполните Test connections.
+4. Зарегистрируйте Codex Worker и сохраните выданный один раз Worker token.
+5. Подключите Worker и нажмите Start Autonomous Mode.
+
+## Codex Worker
+
+```sh
+go build -o bin/keepalive ./cmd/keepalive
+docker build -f deploy/worker.Dockerfile -t keepalive-codex-worker:local .
+codex login
+# KEEPALIVE_WORKER_TOKEN задаётся локально из токена дашборда.
+bin/keepalive worker connect --server http://localhost:8088 --provider codex --model gpt-6.2-sol
+```
+
+Worker использует собственную официальную авторизацию ChatGPT. OAuth-файл остаётся на его машине и монтируется только в изолированный контейнер. Сервер получает scoped task capability, а не OAuth, SSH или Kubernetes credentials.
+
+[Подробности Worker](docs/keepalive-worker.md), [локальный Kind-полигон и fault injection](docs/keepalive-lab.md).
+Для удалённого Worker используйте HTTPS перед control plane; стандартный Compose публикует только loopback-порт.
+
+## Что реализовано в текущем этапе
+
+- Расширение существующих Go API, PostgreSQL, React UI и incident management Akmatori.
+- Discovery namespaced workloads/services/endpoints, Pod Watch, периодические readiness/rollout и независимые HTTP checks без LLM.
+- Очередь с lease/heartbeat, ограничение повторов, отмена и явный Retry task с сохранением истории.
+- MCP `observe` / `repair`: scoped Kubernetes patches и точные разрешённые SSH-команды через Akmatori Gateway.
+- Rate limiting, shared cache/singleflight, bounded responses/log windows, backoff и Retry-After/429; отдельные слоты Watch не блокируют диагностику.
+- Persistent resource locks, журнал действий и изменений, проверка resourceVersion, минимальный rollback journal.
+- Emergency Stop блокирует новые изменения и отзывает AI capabilities; мониторинг продолжается. Уже принятая удалённая операция может завершиться.
+
+Kubernetes writes ограничены deployments/statefulsets/services. Нет произвольной замены image, выполнения кода или записи ConfigMap; command/args можно только сбросить к defaults образа. Изменения env требуют существующего workload без service-account automount, host mounts и привилегий. Checkers, scoring, traffic generators и ресурсы с `keepalive.ai/protected=true` защищены от записи.
+
+Это проверяемые границы текущего checkpoint. Полная fault matrix, автономное SSH-восстановление, source-code fixes, командная эскалация и остальные невыполненные пункты перечислены в [статусе](docs/keepalive-status.md).
+
+## Проверки и память проекта
+
+```sh
+TZ=UTC go test ./...
+(cd mcp-gateway && TZ=UTC go test ./...)
+(cd web && npm ci && npm test && npm run build)
+python3 -m unittest discover -s lab/tests -v
+```
+
+`TZ=UTC` соответствует Docker/CI; upstream SQLite time-range tests зависят от часового пояса. Реальное восстановление проверяется отдельно, а не выводится из unit tests.
+
+ai-memory подключён через `.ai-memory.toml`, managed routing в `AGENTS.md` и `.agents/skills/ai-memory-*`. Namespace: workspace `default`, project `enterlance-labs-keepalive-ai`. Credentials, kubeconfig, `.env`, runtime volumes и `lab/.state/` не входят в репозиторий.
+
+<details>
+<summary>Оригинальная документация Akmatori</summary>
+
 <div align="center">
 
 # Akmatori
@@ -258,3 +327,5 @@ Contributions are welcome! Start with [docs/CONTRIBUTING.md](docs/CONTRIBUTING.m
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+</details>

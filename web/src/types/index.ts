@@ -839,9 +839,11 @@ export interface SSHHostConfig {
   user?: string;
   port?: number;
   key_id?: string;  // Override key for this host
+  host_key?: string;  // Pinned OpenSSH public host key
   jumphost_address?: string;
   jumphost_user?: string;
   jumphost_port?: number;
+  jumphost_host_key?: string;  // Pinned OpenSSH public bastion host key
   allow_write_commands?: boolean;
 }
 

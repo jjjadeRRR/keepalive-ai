@@ -20,6 +20,7 @@ import Events from './pages/Events';
 import RequestDetail from './pages/RequestDetail';
 import Proposals from './pages/Proposals';
 import ProposalDetail from './pages/ProposalDetail';
+import Keepalive from './pages/Keepalive';
 
 // FeedRedirect keeps old /feed links (and their ?search= / ?event= query)
 // working after the page moved to /events.
@@ -58,6 +59,7 @@ function App() {
                       <Route path="/context" element={<ContextFiles />} />
                       <Route path="/runbooks" element={<Runbooks />} />
                       <Route path="/cron" element={<CronJobsPage />} />
+                      <Route path="/keepalive" element={<Keepalive />} />
                       <Route path="/settings/slack" element={<Navigate to="/connectors" replace />} />
                       <Route path="/settings/integrations" element={<Navigate to="/connectors" replace />} />
                       <Route path="/settings/channels" element={<Navigate to="/connectors" replace />} />

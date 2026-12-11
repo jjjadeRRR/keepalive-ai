@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keepalive-lab
+  annotations:
+    keepalive.ai/lab: keepalive-p0
+  labels:
+    keepalive.ai/lab: "true"

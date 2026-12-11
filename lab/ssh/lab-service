@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+runtime=/home/lab/runtime
+mkdir -p "$runtime"
+running() {
+  [ -f "$runtime/pid" ] && kill -0 "$(cat "$runtime/pid")" 2>/dev/null \
+    && tr '\000' ' ' < "/proc/$(cat "$runtime/pid")/cmdline" | grep -q '/opt/lab/service.py'
+}
+start() {
+  if ! running; then
+    nohup python /opt/lab/service.py >> "$runtime/service.log" 2>&1 < /dev/null &
+    echo "$!" > "$runtime/pid"
+  fi
+  attempt=0
+  until wget -qO- http://127.0.0.1:8080/answer; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 20 ] || return 1
+    sleep 0.1
+  done
+  echo
+}
+stop() {
+  if running; then
+    kill "$(cat "$runtime/pid")"
+    attempt=0
+    while running; do
+      attempt=$((attempt + 1))
+      [ "$attempt" -lt 20 ] || return 1
+      sleep 0.1
+    done
+  fi
+  rm -f "$runtime/pid"
+}
+case "${1:-}" in
+  start) start ;;
+  status) running && wget -qO- http://127.0.0.1:8080/answer && echo ;;
+  restart) stop; start ;;
+  stop) stop ;;
+  *) echo "Usage: lab-service {status|restart|start|stop}" >&2; exit 2 ;;
+esac

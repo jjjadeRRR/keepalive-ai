@@ -8,6 +8,7 @@ import {
   Bot,
   Plug,
   Clock,
+  ShieldCheck,
   Settings,
   type LucideIcon,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Automate',
     items: [
+      { name: 'Autonomous mode', href: '/keepalive', icon: ShieldCheck },
       { name: 'Connectors', href: '/connectors', icon: Plug },
       { name: 'Cron jobs', href: '/cron', icon: Clock },
     ],

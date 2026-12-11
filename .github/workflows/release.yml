@@ -23,6 +23,8 @@ env:
 
 jobs:
   build:
+    # Upstream publication/reminders must not run from the KEEPALIVE fork.
+    if: github.repository == 'akmatori/akmatori'
     name: Build ${{ matrix.service }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:

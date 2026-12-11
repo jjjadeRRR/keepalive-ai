@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoriametrics
+  namespace: keepalive-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: victoriametrics}
+  template:
+    metadata:
+      labels: {app: victoriametrics}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: victoriametrics
+          image: victoriametrics/victoria-metrics:v1.110.0
+          args: ["-storageDataPath=/storage", "-retentionPeriod=1d", "-memory.allowedBytes=64MiB", "-search.maxConcurrentRequests=2"]
+          ports: [{name: http, containerPort: 8428}]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          volumeMounts: [{name: storage, mountPath: /storage}]
+      volumes: [{name: storage, emptyDir: {sizeLimit: 256Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoriametrics
+  namespace: keepalive-lab
+spec:
+  type: NodePort
+  selector: {app: victoriametrics}
+  ports: [{name: http, port: 8428, targetPort: 8428, nodePort: 30428}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victorialogs
+  namespace: keepalive-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: victorialogs}
+  template:
+    metadata:
+      labels: {app: victorialogs}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: victorialogs
+          image: victoriametrics/victoria-logs:v1.3.2-victorialogs
+          args: ["-storageDataPath=/storage", "-retentionPeriod=1d", "-memory.allowedBytes=64MiB", "-search.maxConcurrentRequests=2"]
+          ports: [{name: http, containerPort: 9428}]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          volumeMounts: [{name: storage, mountPath: /storage}]
+      volumes: [{name: storage, emptyDir: {sizeLimit: 256Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victorialogs
+  namespace: keepalive-lab
+spec:
+  type: NodePort
+  selector: {app: victorialogs}
+  ports: [{name: http, port: 9428, targetPort: 9428, nodePort: 30429}]

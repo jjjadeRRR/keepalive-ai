@@ -1,0 +1,62 @@
+# Build the KEEPALIVE P0 changes on top of the upstream deployment:
+# docker compose -f docker-compose.yml -f docker-compose.keepalive.yml up -d --build
+# Requires Docker Compose >= 2.24.4 for !override (published port replacement).
+# The optional lab overlay adds the external Kind network; normal deployment
+# does not depend on a local Kubernetes cluster.
+
+x-keepalive-runtime-proxy: &keepalive-runtime-proxy
+  NO_PROXY: "${NO_PROXY:-localhost,127.0.0.1},postgres,akmatori-api,mcp-gateway,akmatori-agent,frontend,keepalive-p0-control-plane,keepalive-p0-ssh,host.docker.internal"
+  no_proxy: "${no_proxy:-${NO_PROXY:-localhost,127.0.0.1}},postgres,akmatori-api,mcp-gateway,akmatori-agent,frontend,keepalive-p0-control-plane,keepalive-p0-ssh,host.docker.internal"
+
+# Docker's predefined build proxy arguments are scoped to build steps. They
+# are not copied into the runtime images or persisted as application config.
+x-keepalive-build-proxy: &keepalive-build-proxy
+  HTTP_PROXY: ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  NO_PROXY: ${NO_PROXY:-}
+  http_proxy: ${http_proxy:-}
+  https_proxy: ${https_proxy:-}
+  no_proxy: ${no_proxy:-}
+
+services:
+  akmatori-api:
+    image: keepalive-api:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+      args: *keepalive-build-proxy
+    environment: *keepalive-runtime-proxy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  mcp-gateway:
+    image: keepalive-mcp-gateway:local
+    pull_policy: build
+    build:
+      context: ./mcp-gateway
+      dockerfile: Dockerfile
+      args: *keepalive-build-proxy
+    environment: *keepalive-runtime-proxy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  akmatori-agent:
+    environment: *keepalive-runtime-proxy
+
+  frontend:
+    image: keepalive-frontend:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+      args: *keepalive-build-proxy
+
+  proxy:
+    # Replace the upstream wildcard binding, rather than adding a second port.
+    # API, database and gateway keep their existing unpublished Docker ports.
+    ports: !override
+      - target: 80
+        published: "${HTTP_PORT:-8088}"
+        host_ip: 127.0.0.1
+        protocol: tcp

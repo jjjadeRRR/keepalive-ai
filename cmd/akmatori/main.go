@@ -18,6 +18,7 @@ import (
 	"github.com/akmatori/akmatori/internal/database"
 	"github.com/akmatori/akmatori/internal/executor"
 	"github.com/akmatori/akmatori/internal/handlers"
+	"github.com/akmatori/akmatori/internal/keepalive"
 	"github.com/akmatori/akmatori/internal/logging"
 	"github.com/akmatori/akmatori/internal/messaging"
 	"github.com/akmatori/akmatori/internal/middleware"
@@ -100,9 +101,10 @@ func main() {
 			"/auth/login",
 			"/auth/setup",
 			"/auth/setup-status",
-			"/ws/agent",         // WebSocket endpoint for Agent worker (internal)
-			"/api/docs",         // Swagger UI (public)
-			"/api/openapi.yaml", // OpenAPI spec (public)
+			"/ws/agent",               // WebSocket endpoint for Agent worker (internal)
+			"/api/keepalive/worker/*", // Per-worker/task capabilities checked by keepalive, never anonymous.
+			"/api/docs",               // Swagger UI (public)
+			"/api/openapi.yaml",       // OpenAPI spec (public)
 			// OAuth redirect back from a remote MCP server's authorization
 			// server; protected by the one-time state of a flow an operator
 			// started while logged in.
@@ -475,6 +477,16 @@ func main() {
 	})
 	apiHandler.SetMCPOAuthService(mcpOAuth)
 
+	// P0 automation reuses this API, database, connectors and incident UI.
+	keepaliveEngine, err := keepalive.New(database.GetDB(), dataDir, mcpGatewayURL)
+	if err != nil {
+		slog.Error("failed to initialize keepalive P0", "err", err)
+		os.Exit(1)
+	}
+	keepaliveCtx, keepaliveCancel := context.WithCancel(context.Background())
+	defer keepaliveCancel()
+	go keepaliveEngine.Run(keepaliveCtx)
+
 	// Initialize auth handler
 	authHandler := handlers.NewAuthHandler(jwtAuthMiddleware)
 
@@ -482,6 +494,7 @@ func main() {
 	mux := http.NewServeMux()
 	httpHandler.SetupRoutes(mux)
 	apiHandler.SetupRoutes(mux)
+	keepaliveEngine.SetupRoutes(mux)
 	authHandler.SetupRoutes(mux)
 	agentWSHandler.SetupRoutes(mux)
 
@@ -512,6 +525,8 @@ func main() {
 	go func() {
 		<-sigChan
 		slog.Info("received shutdown signal, cleaning up")
+
+		keepaliveCancel()
 
 		// Shutdown HTTP server
 		slog.Info("shutting down HTTP server")

@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -45,9 +46,11 @@ type SSHHostConfig struct {
 	User               string `json:"user,omitempty"`                 // SSH username (default: "root")
 	Port               int    `json:"port,omitempty"`                 // SSH port (default: 22)
 	KeyID              string `json:"key_id,omitempty"`               // Override key for this host (uses default if empty)
+	HostKey            string `json:"host_key,omitempty"`             // Pinned OpenSSH public host key
 	JumphostAddress    string `json:"jumphost_address,omitempty"`     // Bastion/jumphost address
 	JumphostUser       string `json:"jumphost_user,omitempty"`        // Jumphost username
 	JumphostPort       int    `json:"jumphost_port,omitempty"`        // Jumphost port (default: 22)
+	JumphostHostKey    string `json:"jumphost_host_key,omitempty"`    // Pinned OpenSSH public bastion host key
 	AllowWriteCommands bool   `json:"allow_write_commands,omitempty"` // Allow write/destructive commands (default: false)
 }
 
@@ -268,10 +271,16 @@ func (t *SSHTool) getConfig(ctx context.Context, incidentID string, instanceID *
 		if keyID, ok := hostMap["key_id"].(string); ok {
 			host.KeyID = keyID
 		}
+		if hostKey, ok := hostMap["host_key"].(string); ok {
+			host.HostKey = hostKey
+		}
 
 		// Jumphost configuration
 		if addr, ok := hostMap["jumphost_address"].(string); ok {
 			host.JumphostAddress = addr
+		}
+		if hostKey, ok := hostMap["jumphost_host_key"].(string); ok {
+			host.JumphostHostKey = hostKey
 		}
 		if user, ok := hostMap["jumphost_user"].(string); ok {
 			host.JumphostUser = user
@@ -336,8 +345,48 @@ func (t *SSHTool) connect(ctx context.Context, hostConfig *SSHHostConfig, config
 	return t.connectDirect(ctx, hostConfig, config)
 }
 
+// hostKeyCallback verifies the operator's pinned public key, independently for
+// the target and bastion. Strict mode never enrolls keys from the network and
+// therefore also rejects unpinned ad-hoc targets. The legacy auto_add/empty
+// policy remains unverified when no pin is configured; explicit ignore is the
+// compatibility opt-out. A configured pin is enforced under auto_add as well.
+func hostKeyCallback(policy, pinnedKey string) (ssh.HostKeyCallback, error) {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "ignore":
+		return ssh.InsecureIgnoreHostKey(), nil
+	case "", "auto_add":
+		if strings.TrimSpace(pinnedKey) == "" {
+			return ssh.InsecureIgnoreHostKey(), nil
+		}
+	case "strict":
+		if strings.TrimSpace(pinnedKey) == "" {
+			return nil, fmt.Errorf("strict SSH host verification requires a pinned public key")
+		}
+	default:
+		return nil, fmt.Errorf("unsupported SSH known hosts policy")
+	}
+
+	pinned, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(pinnedKey)))
+	if err != nil || len(options) != 0 || len(strings.TrimSpace(string(rest))) != 0 {
+		// Do not echo configuration data or parser errors, which may contain
+		// accidentally supplied private keys or other credentials.
+		return nil, fmt.Errorf("host key pin must contain one OpenSSH public key")
+	}
+	expected := pinned.Marshal()
+	return func(_ string, _ net.Addr, presented ssh.PublicKey) error {
+		if presented == nil || subtle.ConstantTimeCompare(expected, presented.Marshal()) != 1 {
+			return fmt.Errorf("SSH host key does not match the configured pin")
+		}
+		return nil
+	}, nil
+}
+
 // connectDirect establishes a direct SSH connection
 func (t *SSHTool) connectDirect(ctx context.Context, hostConfig *SSHHostConfig, config *SSHConfig) (*ssh.Client, error) {
+	verifyHostKey, err := hostKeyCallback(config.KnownHostsPolicy, hostConfig.HostKey)
+	if err != nil {
+		return nil, fmt.Errorf("invalid host_key configuration: %w", err)
+	}
 	// Get the appropriate key for this host
 	privateKey, err := t.getKeyForHost(hostConfig, config)
 	if err != nil {
@@ -364,7 +413,7 @@ func (t *SSHTool) connectDirect(ctx context.Context, hostConfig *SSHHostConfig, 
 		Auth: []ssh.AuthMethod{
 			ssh.PublicKeys(signer),
 		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // TODO: implement proper host key checking
+		HostKeyCallback: verifyHostKey,
 		Timeout:         time.Duration(config.ConnectionTimeout) * time.Second,
 	}
 
@@ -376,6 +425,14 @@ func (t *SSHTool) connectDirect(ctx context.Context, hostConfig *SSHHostConfig, 
 
 // connectViaJumphost establishes SSH connection through a bastion host
 func (t *SSHTool) connectViaJumphost(ctx context.Context, hostConfig *SSHHostConfig, config *SSHConfig) (*ssh.Client, error) {
+	verifyTargetKey, err := hostKeyCallback(config.KnownHostsPolicy, hostConfig.HostKey)
+	if err != nil {
+		return nil, fmt.Errorf("invalid host_key configuration: %w", err)
+	}
+	verifyJumphostKey, err := hostKeyCallback(config.KnownHostsPolicy, hostConfig.JumphostHostKey)
+	if err != nil {
+		return nil, fmt.Errorf("invalid jumphost_host_key configuration: %w", err)
+	}
 	// Get the appropriate key for this host
 	privateKey, err := t.getKeyForHost(hostConfig, config)
 	if err != nil {
@@ -406,7 +463,7 @@ func (t *SSHTool) connectViaJumphost(ctx context.Context, hostConfig *SSHHostCon
 		Auth: []ssh.AuthMethod{
 			ssh.PublicKeys(signer),
 		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // TODO: proper host key checking
+		HostKeyCallback: verifyJumphostKey,
 		Timeout:         time.Duration(config.ConnectionTimeout) * time.Second,
 	}
 
@@ -445,7 +502,7 @@ func (t *SSHTool) connectViaJumphost(ctx context.Context, hostConfig *SSHHostCon
 		Auth: []ssh.AuthMethod{
 			ssh.PublicKeys(signer),
 		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		HostKeyCallback: verifyTargetKey,
 		Timeout:         time.Duration(config.ConnectionTimeout) * time.Second,
 	}
 

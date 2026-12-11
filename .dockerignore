@@ -47,3 +47,10 @@ coverage.html
 
 # Frontend node_modules / build output
 web/node_modules
+
+# KEEPALIVE local credentials and lab operator evidence
+lab/.state/
+bin/
+
+# Agent memory routing is development metadata, not runtime input.
+.agents/

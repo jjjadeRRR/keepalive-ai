@@ -122,6 +122,10 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
       },
     });
   } catch (error) {
+    // Component cleanup cancels in-flight polls without proving an API outage.
+    if (options?.signal?.aborted || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError')) {
+      throw error;
+    }
     // Network errors (DNS, timeout, CORS, offline)
     setApiAvailable(false);
     const message = error instanceof Error ? error.message : 'Network error';

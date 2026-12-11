@@ -1,0 +1,29 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: keepalive-p0
+networking:
+  apiServerAddress: 127.0.0.1
+  apiServerPort: 16443
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30081
+        hostPort: 18081
+        listenAddress: 127.0.0.1
+        protocol: TCP
+      - containerPort: 30428
+        hostPort: 18428
+        listenAddress: 127.0.0.1
+        protocol: TCP
+      - containerPort: 30429
+        hostPort: 19428
+        listenAddress: 127.0.0.1
+        protocol: TCP
+    kubeadmConfigPatches:
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          certSANs:
+            - keepalive-p0-control-plane
+            - localhost
+            - 127.0.0.1

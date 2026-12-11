@@ -1,0 +1,3 @@
+# Stable identity: upstream remains Akmatori; this fork has its own memory.
+workspace = "default"
+project = "enterlance-labs-keepalive-ai"

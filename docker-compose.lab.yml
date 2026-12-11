@@ -1,0 +1,20 @@
+# Local lab only. Production deployment does not require the Kind Docker network.
+# docker compose -f docker-compose.yml -f docker-compose.keepalive.yml -f docker-compose.lab.yml up -d --build
+services:
+  akmatori-api:
+    networks:
+      - frontend
+      - api-internal
+      - keepalive-lab
+
+  mcp-gateway:
+    networks:
+      - frontend
+      - api-internal
+      - codex-network
+      - keepalive-lab
+
+networks:
+  keepalive-lab:
+    name: kind
+    external: true
