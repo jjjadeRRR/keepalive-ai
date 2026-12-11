@@ -4,8 +4,8 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 scenario="${1:-}"
 case "$scenario" in
-  crashloop|oom|bad-config|dependency|service-selector|target-port|latency|http500|multiple|reset) ;;
-  *) echo "Usage: $0 {crashloop|oom|bad-config|dependency|service-selector|target-port|latency|http500|multiple|reset}" >&2; exit 2 ;;
+  crashloop|oom|bad-config|dependency|service-selector|target-port|latency|http500|multiple|ssh-service|reset) ;;
+  *) echo "Usage: $0 {crashloop|oom|bad-config|dependency|service-selector|target-port|latency|http500|multiple|ssh-service|reset}" >&2; exit 2 ;;
 esac
 guard_lab
 mkdir -p "$STATE_DIR/evidence"
@@ -42,6 +42,12 @@ case "$scenario" in
   multiple)
     k set env deployment/orders DATABASE_HOST=postgres-missing
     k patch service storefront --type=merge -p '{"spec":{"selector":{"app":"storefront-missing"}}}'
+    ;;
+  ssh-service)
+    [[ "$(docker inspect --format '{{ index .Config.Labels "keepalive.ai/lab" }}' keepalive-p0-ssh)" == keepalive-p0 ]] || {
+      echo "Refusing an unowned SSH target" >&2; exit 2;
+    }
+    docker exec --user lab keepalive-p0-ssh /usr/local/bin/lab-service stop
     ;;
   reset)
     # Explicit fixture reset is an operator test action, never an autonomous fix.

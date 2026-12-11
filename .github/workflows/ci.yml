@@ -31,11 +31,25 @@ jobs:
           go vet ./...
           go test ./...
 
+      - name: KEEPALIVE P0 concurrency
+        run: go test -race ./internal/keepalive ./internal/keepaliveworker ./cmd/keepalive
+
       - name: MCP gateway
         working-directory: mcp-gateway
         run: |
           go vet ./...
           go test ./...
+
+  keepalive-lab:
+    name: KEEPALIVE lab contracts (no Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s lab/tests -v
+      - run: bash -n lab/setup.sh lab/setup-ssh.sh lab/fault.sh
 
   agent-worker:
     name: Agent worker (build + test)

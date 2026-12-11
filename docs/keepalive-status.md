@@ -2,7 +2,23 @@
 
 Дата checkpoint: 12 декабря 2026 года. По запросу владельца завершается текущая задача, ai-memory и публикация исходников; весь раздел P0 не объявляется завершённым.
 
-## Фактически работающая система
+## Продолжение без Docker — 12 декабря 2026 года
+
+Контекст восстановлен через `ai-memory-handoff`, ai-memory, Git и этот отчёт. В памяти новой копии репозитория оказался только краткий handoff; подробные результаты предыдущего этапа подтверждаются сохранённым checkpoint ниже. Пользователь явно попросил пока работать без Docker и оформить результат отдельным pull request.
+
+Текущая машина — Linux x86_64. Здесь нет прежнего Kind, runtime volumes, `.env`, инфраструктурных credentials и сырых доказательств прошлых испытаний. Docker не запущен; Kubernetes и SSH-полигон в этой сессии **не разворачивались**, новых AI-recovery результатов нет. Исторический раздел о работающем стенде ниже не описывает состояние этой машины.
+
+Подготовлены проверенные по SHA-256 локальные инструменты в git-ignored `lab/.state/bin/`: Go 1.25.14 (`go/bin/go`), kubectl 1.32.2, Kind 0.27.0 (`kind-v0.27.0`). Собраны `bin/akmatori` и `bin/keepalive`. Официальный установленный Codex CLI 0.177.1 сообщает `Logged in using ChatGPT`; это проверка локальной авторизации, не AI-восстановление. Credentials не копировались в проект.
+
+Исправлена подтверждённая регрессионным тестом гонка SSH: hostname и IP одного хоста позволяли двум задачам обходить блокировку. Теперь P0 сериализует записи на весь SSH connector до независимой verification. Сохраняется защита незавершённых per-host locks старой версии, включая предыдущую lease той же задачи. Это консервативная блокировка: разные хосты одного коннектора также изменяются последовательно.
+
+Blind-драйвер дополнен сценариями `oom`, `dependency`, `multiple`, `ssh-service`; SSH проверяется точным JSON с `answer=42`. Задача, закрытая без назначенного Worker и попытки исполнения, больше не считается подтверждением agent-assisted recovery. `provider_verified` по-прежнему требует отдельного доказательства официального AI-клиента. Добавлены CI-проверки P0 с race detector и Python contract tests без Docker.
+
+Проверки этой сессии: полные Go suites API и MCP Gateway в UTC, `go vet` обоих модулей, P0 `-race`, 305 frontend tests, production build frontend, 14 lab contract tests, shell syntax checks. Это локальные/component проверки, не замена оставшейся fault matrix. Конкретный результат CI опубликован в pull request.
+
+Дальше, когда Docker снова разрешён: [запуск полигона](keepalive-lab.md), выпуск новых локальных credentials, Compose build, `connect.py --ssh-http-check`, подключение настоящего Worker, Start и оставшиеся blind trials. Начать с SSH и OOM/dependency; отдельно проверить Worker loss, rollback, конфликты и 429. Не переносить старые токены и не считать первоначальное состояние исправным без checker.
+
+## Предыдущий Docker checkpoint: фактически работавшая система
 
 Akmatori из upstream commit `6090bc824df876b4d6dec8743e384e0f40b9b64f`: существующие Dashboard, REST API, incident/agent-run tables, PostgreSQL и MCP Gateway. В API добавлен `internal/keepalive`; отдельный официальный Codex Worker — `cmd/keepalive`, `internal/keepaliveworker`. Второго frontend/backend и дополнительной БД нет.
 
@@ -49,7 +65,7 @@ HTTP checker проверяет реальный checkout и итог `total_cen
 - Codex auth остаётся локальной. Обновления авторизации внутри ephemeral container не записываются назад; при истечении исходного login требуется локальная авторизация. Квоты, доступность моделей и usage не выдумываются.
 - Credentials используют существующее хранилище Akmatori; новые Workers не получают инфраструктурные credentials. Полный аудит и шифрование at-rest не входили в завершённый этап.
 
-## Состояние оставленного стенда
+## Состояние стенда на предыдущей машине
 
 После испытаний autonomous mode переведён в Pause, тестовый Codex Worker остановлен. Compose и Kind оставлены работающими, мониторинг сохраняется; новые AI-вызовы и автоматические изменения до Start/подключения Worker не выполняются. Локальные credentials остаются в git-ignored `.env` и `lab/.state/`.
 

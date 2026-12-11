@@ -144,10 +144,23 @@ func (e *Engine) Repair(ctx context.Context, capability string, req RepairReques
 				return "", errors.New("SSH repair is outside the P0 exact-command policy")
 			}
 		}
-		if err = e.TryLock(task.ID, fmt.Sprintf("ssh:%d/%s", cfg.SSHInstanceID, req.Host)); err != nil {
+		// A connector can address the same host by hostname, IP or several
+		// configured aliases. Serialize P0 writes across that connector so an
+		// alias cannot bypass the lock held until independent verification.
+		resource := fmt.Sprintf("ssh:%d", cfg.SSHInstanceID)
+		// Respect unexpired per-host locks written by earlier P0 versions,
+		// including a previous lease of the same task after a restart.
+		var legacyLocks int64
+		if err := e.db.Model(&ResourceLock{}).Where("resource LIKE ? AND expires_at > ? AND (task_id <> ? OR lease_hash <> ?)", resource+"/%", time.Now(), task.ID, task.TokenHash).Count(&legacyLocks).Error; err != nil {
 			return "", err
 		}
-		op := Operation{TaskID: task.ID, Kind: "ssh", Resource: fmt.Sprintf("ssh:%d/%s", cfg.SSHInstanceID, req.Host), Name: req.Host, Status: "running", Message: e.redact(req.Command + " — " + req.Reason)}
+		if legacyLocks > 0 {
+			return "", errors.New("SSH connector is locked by an earlier recovery operation")
+		}
+		if err = e.TryLock(task.ID, resource); err != nil {
+			return "", err
+		}
+		op := Operation{TaskID: task.ID, Kind: "ssh", Resource: resource, Name: req.Host, Status: "running", Message: e.redact(req.Command + " — " + req.Reason)}
 		if err = e.db.Create(&op).Error; err != nil {
 			return "", err
 		}

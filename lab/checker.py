@@ -9,9 +9,10 @@ import urllib.request
 
 EXPECTED = {"sku": "coffee", "quantity": 2, "unit_price_cents": 700,
             "total_cents": 1400, "currency": "RUB"}
+SSH_EXPECTED = {"service": "ssh-demo", "answer": 42}
 
 
-def probe(url, max_latency_ms=1000, timeout=4):
+def probe(url, max_latency_ms=1000, timeout=4, *, expected_body=None):
     started = time.monotonic()
     result = {"timestamp": datetime.now(timezone.utc).isoformat(), "ok": False,
               "status": 0, "latency_ms": 0, "error": ""}
@@ -24,7 +25,10 @@ def probe(url, max_latency_ms=1000, timeout=4):
         body = json.loads(data)
         if not isinstance(body, dict):
             raise ValueError("checkout response must be a JSON object")
-        if body.get("status") != "ok" or body.get("checkout") != EXPECTED:
+        if expected_body is not None:
+            if body != expected_body:
+                raise ValueError("response differs from expected business result")
+        elif body.get("status") != "ok" or body.get("checkout") != EXPECTED:
             raise ValueError("checkout data differs from expected business result")
         result["ok"] = True
     except urllib.error.HTTPError as error:

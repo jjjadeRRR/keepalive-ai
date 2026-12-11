@@ -13,10 +13,23 @@ import subprocess
 import sys
 import time
 import urllib.request
-from checker import probe
+from checker import probe, SSH_EXPECTED
 
 LAB = Path(__file__).resolve().parent
-FAULTS = ("crashloop", "bad-config", "service-selector", "target-port", "latency")
+FAULTS = ("crashloop", "oom", "bad-config", "dependency", "service-selector", "target-port", "latency", "multiple")
+
+
+def functional_probe(url, scenario):
+    if scenario == "ssh-service":
+        return probe(url or "http://127.0.0.1:18082/answer", expected_body=SSH_EXPECTED)
+    return probe(url or "http://127.0.0.1:18081/checkout")
+
+
+def verified_recovery_tasks(tasks):
+    # A self-healing/transient failure can resolve without any worker. Keep
+    # that distinct from an agent-assisted recovery, even when HTTP is healthy.
+    return [task for task in tasks if task.get("status") == "resolved" and task.get("verified_at")
+            and task.get("worker_id") and (task.get("attempts") or 0) > 0]
 
 
 def now():
@@ -31,8 +44,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-url", required=True, help="Akmatori URL, e.g. http://localhost:8088")
     parser.add_argument("--api-token-file", type=Path, required=True, help="file containing admin JWT; never printed")
-    parser.add_argument("--url", default="http://127.0.0.1:18081/checkout")
-    parser.add_argument("--scenario", choices=(*FAULTS, "random"), default="random")
+    parser.add_argument("--url", help="independent functional endpoint; defaults to checkout or the SSH demo")
+    parser.add_argument("--scenario", choices=(*FAULTS, "ssh-service", "random"), default="random")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--consecutive", type=int, default=3)
     parser.add_argument("--evidence-dir", type=Path)
@@ -61,13 +74,13 @@ def main():
     if initial_status.get("mode") not in ("running", "autonomous", "active", "started"):
         raise SystemExit("Start autonomous mode before running this test")
     existing_tasks = task_ids(initial_status)
+    scenario = secrets.choice(FAULTS) if args.scenario == "random" else args.scenario
     for _ in range(3):
-        baseline = probe(args.url)
+        baseline = functional_probe(args.url, scenario)
         append("checks.jsonl", baseline)
         if not baseline["ok"]:
             raise SystemExit("Baseline is unhealthy; no fault was injected")
         time.sleep(1)
-    scenario = secrets.choice(FAULTS) if args.scenario == "random" else args.scenario
     report = {"kind": "real autonomous recovery trial", "started_at": now(),
               "injected_at": now(), "first_unhealthy_at": None, "new_task_observed_at": None,
               "recovered_at": None, "recovered": False, "driver_performed_repairs": False,
@@ -80,7 +93,7 @@ def main():
         subprocess.run([str(LAB / "fault.sh"), scenario], stdout=log, stderr=subprocess.STDOUT, check=True)
     consecutive = 0
     while time.monotonic() - injected < args.timeout:
-        result = probe(args.url)
+        result = functional_probe(args.url, scenario)
         append("checks.jsonl", result)
         if not result["ok"] and report["first_unhealthy_at"] is None:
             report["first_unhealthy_at"] = result["timestamp"]
@@ -100,7 +113,7 @@ def main():
         consecutive = consecutive + 1 if result["ok"] and report["first_unhealthy_at"] else 0
         if consecutive >= args.consecutive and "functional_recovery_seconds" not in report:
             report["functional_recovery_seconds"] = round(time.monotonic() - injected, 3)
-        verified = [task for task in new_tasks if task.get("status") == "resolved" and task.get("verified_at")]
+        verified = verified_recovery_tasks(new_tasks)
         if consecutive >= args.consecutive and verified:
             report["server_verified"] = True
             report["task_ids"] = [task["id"] for task in verified]

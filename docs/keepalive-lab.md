@@ -15,6 +15,25 @@ python3 -m unittest discover -s lab/tests -v
 
 Скрипт загружает проверенный по SHA-256 Kind v0.27.0 и закреплённый digest образа Kubernetes v1.32.2. Ссылки на версии: [Kind release](https://github.com/kubernetes-sigs/kind/releases/tag/v0.27.0), [инструкция Kind](https://kind.sigs.k8s.io/docs/user/quick-start/). Загружаются небольшие образы приложений и observability; никакие чужие контейнеры, образы или Docker volumes не удаляются.
 
+### Подготовка и проверки без Docker
+
+При наличии Go 1.25+, Node.js и Python 3 можно проверить ядро и собрать бинарники, не запуская Docker, Kubernetes или AI:
+
+```bash
+TZ=UTC go test ./...
+TZ=UTC go test -race ./internal/keepalive ./internal/keepaliveworker ./cmd/keepalive
+TZ=UTC go vet ./...
+go build -o bin/akmatori ./cmd/akmatori
+go build -o bin/keepalive ./cmd/keepalive
+bin/keepalive worker connect --help
+python3 -m unittest discover -s lab/tests -v
+bash -n lab/setup.sh lab/setup-ssh.sh lab/fault.sh
+```
+
+Для MCP Gateway выполните `TZ=UTC go test ./...` и `TZ=UTC go vet ./...` из `mcp-gateway/`. Для Dashboard — `npm ci`, `npm test`, `npm run build` из `web/`. Оба официальных AI/image smoke tests opt-in и в обычном Go suite пропускаются: им нужен Docker.
+
+На текущей подготовленной машине локальные инструменты доступны после `export PATH="$PWD/lab/.state/bin/go/bin:$PWD/lab/.state/bin:$PATH"` из корня проекта. Kind лежит в `lab/.state/bin/kind-v0.27.0`, как ожидает `setup.sh`. `.state/` и `bin/` не входят в Git. Перед первым реальным испытанием всё равно нужны Docker, `setup.sh`, `setup-ssh.sh`, новый экспорт доступа и успешный функциональный baseline. Эти проверки без Docker не подтверждают развёртывание или автономное восстановление.
+
 Зарезервированы только localhost-порты: `16443` — Kubernetes, `18081` — checkout, `18428` — VictoriaMetrics, `19428` — VictoriaLogs. SSH-цель использует `18022` — SSH и `18082` — HTTP. Если порт занят, основной setup останавливается перед созданием кластера.
 
 ## Что внутри
@@ -84,7 +103,7 @@ python3 lab/connect.py --api http://127.0.0.1:8088 --ssh-http-check
 
 ## Поломки и независимое испытание
 
-`lab/fault.sh` — только инструмент локального оператора. Не включайте его исходники, выбранный сценарий, папку `lab/.state/` или журнал инъекции в промпт агента и не монтируйте `lab/` в Worker. Сценарии: `crashloop`, `oom`, `bad-config`, `dependency`, `service-selector`, `target-port`, `latency`, `http500`, `multiple`. Сценарии Worker loss, concurrent repair и HTTP 429 относятся к тестам самой платформы, а не подменяются этими поломками приложения.
+`lab/fault.sh` — только инструмент локального оператора. Не включайте его исходники, выбранный сценарий, папку `lab/.state/` или журнал инъекции в промпт агента и не монтируйте `lab/` в Worker. Сценарии: `crashloop`, `oom`, `bad-config`, `dependency`, `service-selector`, `target-port`, `latency`, `http500`, `multiple`, `ssh-service`. Сценарии Worker loss, concurrent repair и HTTP 429 относятся к тестам самой платформы, а не подменяются этими поломками приложения.
 
 После запуска backend, настроенного подключения, autonomous mode и реально авторизованного Worker можно выполнить blind-тест:
 
@@ -95,7 +114,9 @@ python3 lab/recovery_test.py \
   --scenario random --timeout 300
 ```
 
-Драйвер требует рабочий baseline, выбирает скрытую поломку, наблюдает независимый checker и появление новой задачи в `/api/keepalive/status`. Он сохраняет функциональные проверки, времена и наблюдения API под `lab/.state/evidence/recovery-*/`. Он не исправляет поломку и при timeout оставляет её для диагностики. Наличие успешного HTTP-ответа без реально наблюдавшейся неисправности и задачи движка не считается подтверждением автономного восстановления. Использование официального AI-провайдера подтверждается отдельно журналом Worker; драйвер не выдаёт mock или простой возврат HTTP health за AI-испытание.
+`random` выбирает один из восьми сценариев Kubernetes в рамках P0: CrashLoop, OOM, конфигурация, зависимость, selector, targetPort, latency, multiple. `http500` требует изменения исходников/image в P1 и не входит в этот драйвер. Для отдельного SSH trial сначала настройте `connect.py --ssh-http-check`, затем используйте `--scenario ssh-service`: независимый checker автоматически проверит `http://127.0.0.1:18082/answer` и точный результат `{"service":"ssh-demo","answer":42}`. Инъектор проверяет лабораторную метку SSH-контейнера перед остановкой только демонстрационного HTTP-процесса; сам SSH остаётся доступен.
+
+Драйвер требует рабочий baseline, выбирает скрытую поломку, наблюдает независимый checker и появление новой задачи в `/api/keepalive/status`. Он сохраняет функциональные проверки, времена и наблюдения API под `lab/.state/evidence/recovery-*/`. Он не исправляет поломку и при timeout оставляет её для диагностики. Наличие успешного HTTP-ответа без реально наблюдавшейся неисправности, назначенного Worker и попытки исполнения задачи не считается подтверждением agent-assisted recovery. Самовосстановление без Worker не выдаётся за работу AI. Использование официального AI-провайдера подтверждается отдельно журналом Worker; драйвер не выдаёт mock или простой возврат HTTP health за AI-испытание.
 
 Ручной возврат **тестовой fixture** в базовое состояние для нового испытания:
 
@@ -104,6 +125,8 @@ python3 lab/recovery_test.py \
 ```
 
 Это ручное действие оператора. Оно не является результатом автономного восстановления и не предназначено для production.
+
+`reset` сбрасывает только Kubernetes fixture. После неуспешного SSH trial восстановите SSH fixture явно через `docker exec --user lab keepalive-p0-ssh /usr/local/bin/lab-service restart`; это также ручное действие, а не результат trial. Новые сценарии драйвера подготовлены и проверены contract tests; их реальное AI-восстановление ещё не испытано.
 
 ## Фактические проверки
 
